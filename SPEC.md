@@ -1,6 +1,6 @@
 # Engineering and Research Specification
 
-Version: 0.1 | Date: 2026-11-30 | Project: hydrophone-project-2026
+Version: 0.2 | Date: 2026-11-30 | Project: hydrophone-project-2026
 
 ## 1. Authority and scope
 
@@ -13,6 +13,8 @@ Priorities, in order: scientific validity, electrical safety, data integrity, re
 Decision statuses are `LOCKED`, `RECOMMENDED`, `OPTIONAL`, `VERIFY BEFORE PURCHASE`, `QUOTE REQUIRED`, and `REJECTED`. `LOCKED` requires a resolved decision and appropriate evidence; ownership alone does not establish compatibility. Verification is recorded separately as manufacturer-documented, bench-verified, or `NOT VERIFIED`.
 
 The independent 30 L scope and RTX 5090 compute choice are `LOCKED` user requirements. Pmod I2S2 is the required purchased ADC; its substitution requires user approval. The assembled electrical chain remains `NOT VERIFIED` until commissioning. No new purchase is authorized by this document.
+
+**Real-time acquisition, real-time analysis and live browser display using the purchased H3dX6, ART USB Dual Pre, Pmod I2S2 and ESP32-S3, with the RTX 5090 workstation, are mandatory user requirements (confirmed 2026-11-30).** Offline analysis alone does not satisfy this project. This requirement fixes the intended workflow, not untested electrical compatibility or achieved performance.
 
 ## 2. Scientific purpose and boundaries
 
@@ -53,9 +55,10 @@ The hydrophone produces an analog signal. The ART supplies phantom power and amp
   -> Pmod I2S2 ADC
   -> ESP32-S3 I2S capture
   -> local Wi-Fi
-  -> RTX 5090 workstation: receive + raw storage
-                         -> processing / frozen inference
-                         -> local browser dashboard
+  -> RTX 5090 workstation: continuous reception
+                         |-> raw storage + QC
+                         |-> live analysis / frozen inference -> browser dashboard
+                         |-> live waveform + stream status ---> browser dashboard
 
 Camera --------------------> synchronized video / independent labels
 DO + temperature ----------> timestamped measurements (interface pending)
@@ -64,6 +67,17 @@ DO + temperature ----------> timestamped measurements (interface pending)
 Operate on a local network without requiring internet service. The workstation's receiver and storage must continue independently of GPU inference; isolate inference queues and bound their memory. Missing or stale model output must not stop recording. A local dashboard is planned, not yet implemented.
 
 The provisional transport is framed binary audio with explicit metadata. Protocol and buffering are to be selected through a documented benchmark; do not assume reliable 96 kHz streaming from Wi-Fi connectivity alone. MQTT is optional for telemetry, not a requirement for raw audio. Raspberry Pi and Jetson are not required intermediaries.
+
+### Mandatory real-time behavior
+
+1. **Continuous acquisition:** capture audio through the selected ART/Pmod/ESP32 chain and transmit successive sample blocks during the session. Do not make a completed WAV file, manual upload, or session end a prerequisite for analysis or display.
+2. **Concurrent preservation and analysis:** save unprocessed received samples while the workstation computes live signal levels and spectra. Add feeding recognition with confidence and abstention when a validated model is available. Until then, identify feeding recognition as unavailable; basic acoustic measurements are not validated feeding decisions.
+3. **Live browser display:** update the waveform, spectrum/spectrogram, available analysis results and stream health during acquisition without manual page reloads. Show source timestamps, result age, QC, gaps and connection/analysis state. Missing, stale or unavailable results must not appear as current measurements or as “no feeding.”
+4. **Bounded processing:** operate on incoming blocks and bounded analysis windows; log queue delay and overload. Separate capture/recording from inference and rendering so slow analysis cannot silently stop acquisition or accumulate an unbounded backlog. Online processing may use only samples available at the decision time; any look-ahead counts toward latency.
+5. **Measured timing:** distinguish acquisition block duration, analysis window/hop, browser refresh interval and sample-to-display latency. The existing feeding-analysis target remains five-second windows and total-delay P95 at most 10 seconds, measured from the window's first sample to its result in the browser (Section 8). Choose and record block/hop/refresh settings during commissioning. No subsecond or 20 ms end-to-end guarantee is implied. Timing performance remains `NOT VERIFIED`.
+6. **Honest recovery:** after a connection loss, retain original timing and mark recovered data as delayed/backfilled. Local recording and later processing protect evidence but do not satisfy live operation during an outage. Offline model training, comparative benchmarks and replay remain supplementary workflows; they cannot substitute for the required live path.
+
+Implement and verify this workflow on the selected hardware. A move to Jetson, a replacement ADC or a different USB-audio architecture is a separate design change requiring an explicit decision, not an assumed consequence of requiring real-time operation.
 
 ## 5. Electrical and signal boundaries
 
@@ -122,8 +136,9 @@ Before formal collection, pass three 30-minute trials at the chosen research con
 3. Measured audio/video synchronization error below 0.1 seconds across each trial, including drift, using identifiable synchronization events.
 4. Raw files and metadata survive Wi-Fi interruption, reconnect, node reboot and receiver restart with explicit gaps and identities. Perform fault tests separately; document recovery and maximum observed losses.
 5. Recording remains stable during GPU processing and dashboard use. Record throughput, queue occupancy, disk behavior and clock quality.
+6. During each trial, demonstrate simultaneous raw recording, live signal-level/spectral analysis and automatic browser updates from the incoming hardware stream. Trace displayed results to their source sample indices/timestamps, measure latency, and verify that interruption/overload produces visible stale or unavailable states. Playback of a completed file does not pass this gate. Validated feeding recognition has the additional prospective acceptance criteria in Section 8.
 
-If streaming cannot satisfy these gates, formal collection is blocked until a validated local-recording fallback or revised architecture is approved. No microSD hardware or fallback implementation is assumed to exist.
+If streaming cannot satisfy these gates, the real-time milestone and formal collection are blocked until the live path meets the requirements or an explicit protocol/design revision is approved. A validated local-recording fallback may protect raw data, but cannot replace the mandatory live analysis and browser display. No microSD hardware or fallback implementation is assumed to exist.
 
 ## 7. Data integrity and provenance
 
@@ -175,7 +190,7 @@ Report error versus decision coverage and abstention. Image information, feeding
 
 Freeze all model parameters, thresholds and preprocessing before 12 prospective sessions on six later dates, four sessions per airflow. Use five-second windows. The target is at least 80% decision coverage and total-delay P95 at most 10 seconds. Define total delay as capture of the window's first sample through decision availability in the dashboard; record component timings and include buffering/transfer/inference/rendering. Target compliance is `NOT VERIFIED`.
 
-Log gaps, latency and coverage over the complete stream. Estimate class errors and class-specific coverage only where human reference labels exist; do not invent labels elsewhere. Methods that miss the latency target remain offline analyses. Prospective results are not training data for the frozen evaluation.
+Log gaps, latency and coverage over the complete stream. Estimate class errors and class-specific coverage only where human reference labels exist; do not invent labels elsewhere. Methods that miss the latency target remain offline analyses; the required live recognition path must still have a validated method meeting the timing and coverage targets. If none qualifies, report the real-time recognition milestone as unmet rather than substituting post-session analysis. Prospective results are not training data for the frozen evaluation.
 
 ## 9. Open items and change control
 
